@@ -312,15 +312,15 @@ class Tasks
   def github_collect
     collect("github") do
       repos = status_repo_dirs.filter_map do |dir|
-        nwo, ok = safe_capture2("gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", chdir: dir)
-        nwo.strip if ok && !nwo.strip.empty?
+        repo_name, ok = safe_capture2("gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", chdir: dir)
+        repo_name.strip if ok && !repo_name.strip.empty?
       end.uniq
       next skip("github", "gh not available or not a GitHub repo") if repos.empty?
 
       date = status_target_date.to_s
-      bodies = repos.each_with_object({}) do |nwo, found|
+      bodies = repos.each_with_object({}) do |repo_name, found|
         items = { "prs" => "PR", "issues" => "Issue" }.flat_map do |kind, label|
-          out, ok = safe_capture2("gh", "search", kind, "--repo", nwo, "--involves=@me",
+          out, ok = safe_capture2("gh", "search", kind, "--repo", repo_name, "--involves=@me",
                                    "--updated=#{date}", "--json", "number,title,state", "--limit", "50")
           next [] unless ok
 
@@ -331,7 +331,7 @@ class Tasks
           end
           parsed.map { |item| "- #{label} ##{item["number"]}: #{item["title"]} (#{item["state"]})" }
         end
-        found[nwo] = items.join("\n") unless items.empty?
+        found[repo_name] = items.join("\n") unless items.empty?
       end
       next skip("github", "no PR/issue activity for #{date}") if bodies.empty?
 

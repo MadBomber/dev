@@ -88,7 +88,7 @@ class Tasks
 
   no_commands do
     def extract_gem_version(repo)
-      file = Dir.glob("#{repo}/lib/**/version.rb").first
+      file = version_rb_file(repo)
       return "(version.rb not found)" unless file
       File.read(file)[/VERSION\s*=\s*['"]([^'"]+)['"]/, 1] || "(VERSION not found)"
     end

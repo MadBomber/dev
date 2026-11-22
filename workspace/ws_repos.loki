@@ -23,7 +23,7 @@ class Tasks
                    .min_by(&:length)
 
   # Extensions = gems named "<core>-*" that ALSO declare a dependency on the core
-  # gem. Requiring BOTH signals keeps look-alikes out: an app that depends on
+  # gem. Requiring BOTH signals keeps lookalikes out: an app that depends on
   # core but isn't named "<core>-*" (independent), or a "<core>-*"-named repo
   # with no core dependency (auto-joins once it declares one).
   @@extensions ||= if @@core
@@ -42,11 +42,35 @@ class Tasks
 
   @@github ||= "git@github.com:MadBomber".freeze
 
+  # Applications (@@apps) and libraries (@@libs) are the project's to name:
+  # its .loki sets them after importing this toolkit, e.g.
+  #
+  #   @@apps ||= %w[sqa-cli sqa-rails].freeze
+  #   @@libs ||= @@gems.reject { @@apps.include?(it) }.freeze
+  #
+  # They are not defaulted here: this file loads first, so a default set at
+  # load time would win over the project's `||=`. The helpers below fall
+  # back when a task runs instead — no apps, and every gem a library.
+
   no_commands do
+    def workspace_apps = defined?(@@apps) ? @@apps : []
+
+    def workspace_libs = defined?(@@libs) ? @@libs : @@gems - workspace_apps
+
+    # The version.rb that names +repo+'s gem version, or nil. Prefers
+    # lib/<repo with - as />/version.rb, as dev/gem_tasks.loki's gem_version
+    # does, then the first lib/**/version.rb that defines VERSION — a
+    # deeper version.rb (a CLI, a protocol version) can sort ahead of it.
+    def version_rb_file(repo)
+      preferred  = File.join(repo, "lib", File.basename(repo).tr("-", "/"), "version.rb")
+      candidates = [preferred, *Dir.glob("#{repo}/lib/**/version.rb")].uniq.select { File.file?(it) }
+      candidates.find { File.read(it).match?(/VERSION\s*=/) } || candidates.first
+    end
+
     # Run `asgard <task>` inside each repo's own context, so a component can
     # override the project-level behavior by defining its own `<task>`. Repos
-    # that don't define the task are reported and skipped (asgard exits 0 on an
-    # unknown task, so we detect it from the message, not the exit code).
+    # that don't define the task are reported and skipped (asgard exits 1 on
+    # an unknown task, as on any failure, so it is told by the message).
     def in_each(task, *args)
       @@repos.each do |repo|
         printf "\n\e[1;32m── %s\e[0m\n", repo

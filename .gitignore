@@ -1,0 +1,5 @@
+# Output files the quality gates write (asgard quality, *_check)
+*_output.txt
+
+# Caches and scratch space (RuboCop cache, exhale, test progress)
+tmp/

@@ -62,6 +62,8 @@ whose `push` also pushes tags).
 
 ## Requirements
 
+- **minitest 6 or later** in a minitest repo's bundle: `test`, `test_verbose`
+  and `test_check` run its `minitest` command, which 5.x does not have.
 - **asgard 0.6.0 or later**, which needs **Ruby 4.0 or later**. 0.6.0 adds
   the background jobs `doc serve` uses and the built-in scheduler these
   files assume (see Scheduled tasks below).
@@ -176,7 +178,9 @@ per gate and each gate settles its row with a badge and a one-line note as
 it finishes. Off a terminal (CI, a pipe) or without the gem, each gate
 prints a `Label: note` line and the summary lists every gate, as before.
 
-**test_check picks its runner.** `bundle exec rake test` by default;
+**test_check picks its runner.** `bundle exec minitest` by default
+(minitest 6's own runner, never rake: it runs `test/**/{test_*,*_test}.rb`
+with `test/` and `lib/` on the load path, so the repo needs no Rakefile);
 `bundle exec rspec` when the repo has `spec/` and bundles `rspec-core`;
 `bundle exec parallel_rspec` when it also bundles `parallel_tests`. Both
 RSpec runs set `COVERAGE=true`. The parallel run uses

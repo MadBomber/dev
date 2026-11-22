@@ -1,0 +1,39 @@
+# Lints this repo's own Ruby (the test suite and quality/ helpers).
+# rubocop-strict.yml is the shared strict set other repos inherit.
+inherit_from:
+  - rubocop-strict.yml
+
+AllCops:
+  TargetRubyVersion: 4.0
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - tmp/**/*
+    - vendor/**/*
+    # Hand-aligned one-liner tables; RuboCop's reflow hurts more than helps.
+    - .irbrc
+    - fake_aws/smoke.rb
+
+# House style: double quotes, but single quotes inside #{} (the default).
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+# Fixture tables align their values in columns.
+Layout/HashAlignment:
+  EnforcedHashRocketStyle: [key, table]
+  EnforcedColonStyle: [key, table]
+
+# Tests drive asgard's Tasks, whose project config lives in @@class vars.
+Style/ClassVars:
+  Exclude:
+    - test/**/*
+
+# A test reads top to bottom as one scenario; splitting it to satisfy
+# size metrics hides the setup it depends on.
+Metrics/AbcSize:
+  Exclude:
+    - test/**/*
+
+Metrics/MethodLength:
+  Exclude:
+    - test/**/*

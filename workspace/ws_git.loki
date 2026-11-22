@@ -36,10 +36,10 @@ class Tasks
   def list_gems = puts @@gems.join("\n")
 
   desc "list libraries"
-  def list_libs = puts @@libs.join("\n")
+  def list_libs = puts workspace_libs.join("\n")
 
   desc "list applications"
-  def list_apps = puts @@apps.join("\n")
+  def list_apps = puts workspace_apps.join("\n")
 
   desc "each_gem CMD", "Run a shell command in every gem repo (e.g. asgard each_gem 'asgard install')"
   def each_gem(cmd)
@@ -51,7 +51,7 @@ class Tasks
 
   desc "each_lib CMD", "Run a shell command in every library repo (e.g. asgard each_lib 'asgard install')"
   def each_lib(cmd)
-    @@libs.each do |repo|
+    workspace_libs.each do |repo|
       puts "\n\e[1;32m── #{repo}\e[0m"
       system("cd \"#{repo}\" && #{cmd}")
     end
@@ -59,7 +59,7 @@ class Tasks
 
   desc "each_app CMD", "Run a shell command in every app repo (e.g. asgard each_app 'git push')"
   def each_app(cmd)
-    @@apps.each do |repo|
+    workspace_apps.each do |repo|
       puts "\n\e[1;32m── #{repo}\e[0m"
       system("cd \"#{repo}\" && #{cmd}")
     end

@@ -142,13 +142,13 @@ class Tasks
     end
 
     def read_version_file(repo)
-      file = Dir.glob("#{repo}/lib/**/version.rb").first
+      file = version_rb_file(repo)
       return "(not found)" unless file
       File.read(file)[/VERSION\s*=\s*['"]([^'"]+)['"]/, 1] || "(parse error)"
     end
 
     def write_version_file(repo, new_version)
-      file = Dir.glob("#{repo}/lib/**/version.rb").first
+      file = version_rb_file(repo)
       return unless file
       content = File.read(file)
       updated = content.sub(/VERSION\s*=\s*(['"])([^'"]+)\1/, "VERSION = \\1#{new_version}\\1")

@@ -703,7 +703,7 @@ class TicketCommands < Tasks
   # (a key) when given. Pages by key rather than offset because jira-cli
   # 1.7.0 drops the --paginate offset on Jira's /search/jql endpoint, so
   # "100:100" returns the first page again.
-  # `jql` (optional) narrows every page; it is ANDed with the key bound
+  # `jql` (optional) narrows every page; it is joined with AND to the key bound
   # because jira-cli takes only one -q.
   helper(:jira_ffind_page_args) do |filters, before = nil, jql = nil|
     args = ["issue", "list", "--raw", "--paginate", "0:100", "--order-by", "key", *filters]

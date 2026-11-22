@@ -72,7 +72,7 @@ class Tasks
   TEST_PROGRESS_LISTENER = File.expand_path("quality/test_progress_listener.rb", __dir__)
 
   # test_check picks its runner from the repo (see test_runner):
-  #   :minitest        bundle exec rake test                  (the default)
+  #   :minitest        bundle exec minitest                   (the default; minitest 6's runner, never rake)
   #   :rspec           bundle exec rspec                      (spec/ + rspec-core bundled)
   #   :parallel_rspec  bundle exec parallel_rspec -n N spec   (… + parallel_tests bundled)
   # Both RSpec runners set COVERAGE=true, the usual switch for a SimpleCov
@@ -85,7 +85,7 @@ class Tasks
   desc "Run the test suite (minitest, RSpec, or parallel RSpec with a progress bar)"
   def test_check
     case test_runner
-    when :minitest then run_gate(:test, "Tests", "bundle exec rake test", summary: /\d+ runs,/)
+    when :minitest then run_gate(:test, "Tests", minitest_command, summary: /\d+ runs,/)
     when :rspec
       run_gate(:test, "Tests", "bundle exec rspec", summary: /\d+ examples?,/,
                env: project_ruby_env.merge("COVERAGE" => "true"))
@@ -93,9 +93,16 @@ class Tasks
     end
   end
 
-  desc "Run the test suite with verbose output"
-  def test_verbose
-    sh "bundle exec rake test_verbose"
+  # The suite with its own output, for working on tests. A repo that
+  # defines its own `test` (e.g. `bin/rails test`) replaces this one.
+  desc "test [ARGS]", "Run the test suite; ARGS pass through (e.g. asgard test test/foo_test.rb -n /bar/)"
+  def test(*args)
+    sh test_command(args)
+  end
+
+  desc "test_verbose [ARGS]", "Run the test suite with verbose output; ARGS pass through"
+  def test_verbose(*args)
+    sh test_command(args, verbose: true)
   end
 
   # Every *_check task, in the order the summary lists them.
@@ -415,6 +422,21 @@ class Tasks
       return :minitest unless spec && rspec
 
       parallel ? :parallel_rspec : :rspec
+    end
+
+    # Pure: the minitest command. Never rake: minitest 6's own `minitest`
+    # runner puts test/, lib/ and . on the load path and, given no paths,
+    # runs test/**/{test_*,*_test}.rb. +args+ (test files, -n /pattern/,
+    # --seed N, ...) pass through to it.
+    def minitest_command(args = [], verbose: false)
+      ["bundle exec minitest", ("--verbose" if verbose), *args.map { Shellwords.escape(it) }].compact.join(" ")
+    end
+
+    # Pure: the command `asgard test` runs for +runner+ (see test_runner).
+    def test_command(args = [], runner: test_runner, verbose: false)
+      return minitest_command(args, verbose:) if runner == :minitest
+
+      ["bundle exec rspec", ("--format documentation" if verbose), *args.map { Shellwords.escape(it) }].compact.join(" ")
     end
 
     # true for a gate whose board row is a live progress bar (run_gate's
