@@ -128,3 +128,110 @@ class QualityBundleLockfileTest < Minitest::Test
     ENV["BUNDLE_GEMFILE"] = original
   end
 end
+
+# What a quality run says it checked.
+class QualityCheckoutTest < Minitest::Test
+  def tasks = Tasks.new
+
+  def git(dir, *args)
+    system("git", "-C", dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args.join(' ')} failed")
+  end
+
+  def repository(parent, name)
+    dir = File.join(parent, name)
+    Dir.mkdir(dir)
+    git(dir, "init", "-q", "-b", "trunk")
+    File.write(File.join(dir, "a.txt"), "a")
+    git(dir, "add", "a.txt")
+    identity = %w[-c user.name=t -c user.email=t@example.com -c commit.gpgsign=false]
+    git(dir, *identity, "commit", "-q", "-m", "one")
+    dir
+  end
+
+  def test_path_remotes_are_the_sibling_directories_of_a_lockfile
+    lock = <<~LOCK
+      PATH
+        remote: ../htm-cli
+        specs:
+          htm-cli (0.2.0)
+
+      PATH
+        remote: .
+        specs:
+          htm (0.2.0)
+
+      GEM
+        remote: https://rubygems.org/
+    LOCK
+
+    assert_equal ["../htm-cli"], tasks.lockfile_path_remotes(lock)
+  end
+
+  def test_a_lockfile_without_path_sections_has_no_remotes
+    assert_empty tasks.lockfile_path_remotes("GEM\n  remote: https://rubygems.org/\n  specs:\n")
+  end
+
+  def test_identity_names_the_branch_the_commit_and_a_clean_tree
+    Dir.mktmpdir do |parent|
+      identity = tasks.checkout_identity(repository(parent, "widget"))
+
+      assert_equal "widget", identity[:name]
+      assert_equal "trunk", identity[:branch]
+      assert_match(/\A\h{7,}\z/, identity[:commit])
+      refute identity[:dirty]
+    end
+  end
+
+  def test_identity_sees_an_uncommitted_file
+    Dir.mktmpdir do |parent|
+      dir = repository(parent, "widget")
+      File.write(File.join(dir, "new.txt"), "x")
+
+      assert tasks.checkout_identity(dir)[:dirty]
+    end
+  end
+
+  def test_identity_outside_a_checkout_is_only_the_name
+    Dir.mktmpdir do |parent|
+      dir = File.join(parent, "plain")
+      Dir.mkdir(dir)
+
+      assert_equal({ name: "plain" }, tasks.checkout_identity(dir).slice(:name, :commit))
+    end
+  end
+
+  def test_line_reads_as_repository_branch_commit_and_state
+    identity = { name: "htm-cli", branch: "main", commit: "e383bf8", dirty: true }
+
+    assert_equal "Checked: htm-cli  main @ e383bf8, uncommitted changes", tasks.checkout_line("Checked", identity)
+    assert_equal "Against: htm-cli  main @ e383bf8, clean (bundled from ../htm-cli)",
+                 tasks.checkout_line("Against", identity.merge(dirty: false), note: "bundled from ../htm-cli")
+  end
+
+  def test_line_for_a_directory_that_is_not_a_checkout
+    assert_equal "Checked: plain  not a git checkout", tasks.checkout_line("Checked", { name: "plain" })
+  end
+
+  def test_lines_name_the_checkout_and_each_sibling_the_bundle_uses
+    Dir.mktmpdir do |parent|
+      here = repository(parent, "cli")
+      repository(parent, "core")
+      lock = "PATH\n  remote: ../core\n  specs:\n    core (1.0)\n\nPATH\n  remote: .\n  specs:\n    cli (1.0)\n"
+      File.write(File.join(here, "Gemfile.local.lock"), lock)
+
+      lines = tasks.quality_checkout_lines(here, "Gemfile.local.lock")
+
+      assert_equal 2, lines.size
+      assert_match(/\AChecked: cli  trunk @ \h+, uncommitted changes\z/, lines[0])
+      assert_match(%r{\AAgainst: core  trunk @ \h+, clean \(bundled from \.\./core\)\z}, lines[1])
+    end
+  end
+
+  def test_lines_without_a_lockfile_name_only_the_checkout
+    Dir.mktmpdir do |parent|
+      lines = tasks.quality_checkout_lines(repository(parent, "solo"), "Gemfile.lock")
+
+      assert_equal 1, lines.size
+    end
+  end
+end

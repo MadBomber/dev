@@ -746,6 +746,55 @@ class Tasks
       "#{gemfile}.lock".delete_prefix("#{dir}/")
     end
 
+    # Pure: the directories a lockfile's PATH sections name, as written
+    # there (relative to the Gemfile), without the project itself (".").
+    # These are sibling checkouts the bundle loads code from, e.g. the
+    # `gem "htm", path: "../htm"` of a Gemfile.local.
+    def lockfile_path_remotes(lock_text)
+      lock_text.scan(/^PATH\n  remote: (.+)$/).flatten.map(&:strip).reject { it == "." }
+    end
+
+    # What is checked out in +dir+: { name:, branch:, commit:, dirty: }, or
+    # only { name: } outside a git checkout. branch is "detached" on a
+    # detached HEAD; dirty is true with any uncommitted or untracked file.
+    def checkout_identity(dir = Dir.pwd)
+      name = File.basename(File.expand_path(dir))
+      git  = lambda do |*args|
+        output, status = Open3.capture2("git", "-C", dir, *args, err: File::NULL)
+        output.strip if status.success?
+      end
+      commit = git.call("rev-parse", "--short", "HEAD")
+      return { name: } unless commit
+
+      branch = git.call("rev-parse", "--abbrev-ref", "HEAD")
+      { name:, branch: branch == "HEAD" ? "detached" : branch, commit:, dirty: !git.call("status", "--porcelain").to_s.empty? }
+    rescue SystemCallError
+      { name: }
+    end
+
+    # Pure: one summary line for a checkout_identity, e.g.
+    # "Checked: htm-cli  main @ e383bf8, uncommitted changes".
+    def checkout_line(label, identity, note: nil)
+      state = if identity[:commit]
+                "#{identity[:branch]} @ #{identity[:commit]}, #{identity[:dirty] ? "uncommitted changes" : "clean"}"
+              else
+                "not a git checkout"
+              end
+      ["#{label}: #{identity[:name]}  #{state}", ("(#{note})" if note)].compact.join(" ")
+    end
+
+    # The lines that say what a quality run checked: the checkout in +dir+,
+    # then each sibling checkout the active bundle takes code from, since
+    # the tests ran against whatever branch that one is on.
+    def quality_checkout_lines(dir = Dir.pwd, lockfile = bundle_lockfile)
+      lock    = File.expand_path(lockfile, dir)
+      remotes = File.exist?(lock) ? lockfile_path_remotes(File.read(lock)) : []
+      siblings = remotes.map do |remote|
+        checkout_line("Against", checkout_identity(File.expand_path(remote, File.dirname(lock))), note: "bundled from #{remote}")
+      end
+      [checkout_line("Checked", checkout_identity(dir)), *siblings]
+    end
+
     # true when +name+ is resolved into the current bundle's lockfile.
     def bundled_gem?(name)
       File.exist?(bundle_lockfile) &&
@@ -856,6 +905,9 @@ class Tasks
 
     # Colorized status badges plus a pass/fail/warn/skip tally; aborts only
     # if any gate failed — skip and warn are informational, not blocking.
+    # Under the tally it names the checkout that was checked (repository,
+    # branch, commit, clean or not) and each sibling checkout the bundle
+    # loads code from (quality_checkout_lines).
     # +rows+ is false when the live board already showed the header and a
     # row per gate.
     def print_quality_summary(results, rows: true)
@@ -871,6 +923,7 @@ class Tasks
       puts <<~FOOTER
         #{"-" * 60}
           #{colorize(failed.zero? ? 32 : 31, tally)}
+        #{quality_checkout_lines.map { "  #{it}" }.join("\n")}
         #{"=" * 60}
       FOOTER
 
