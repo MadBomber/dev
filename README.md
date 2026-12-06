@@ -89,6 +89,7 @@ whose `push` also pushes tags).
   | `typos` | `typos_check`, `typos_fix` | `brew install typos-cli` |
   | `archspec` | `archspec_check` (also needs an `Archspec.rb`) | `gem install archspec`, then `archspec init` |
   | `exhale` | `exhale_check` (advisory) | `gem install exhale` |
+  | `jscpd` or `npx` | `jscpd_check` (advisory; also needs a `.jscpd.json`) | Node (npx fetches jscpd 4), or `npm install -g jscpd` |
 
 - **macOS assumptions.** `doc open` and `db_doc_open` call macOS `open`,
   `doc install` installs mkdocs with Homebrew, and `calendar_collect` reads
@@ -145,9 +146,11 @@ another `*_check` task; nothing needs to be redeclared.
 
 Gates defined here: tests, RuboCop, Flog complexity, Flay duplication, Reek
 smells, typos, ERBLint, Fasterer, SCRAP test structure (scrap4rb),
-bundler-audit, and ArchSpec. Fasterer and SCRAP are advisory: their findings
-report WARN, never FAIL. Each check writes its full output to a `*_output.txt`
-file in the repo being checked and prints a one-line summary. Checks whose
+bundler-audit, ArchSpec, exhale, and jscpd copy/paste detection. Fasterer, SCRAP,
+exhale and jscpd are advisory: their findings report WARN, never FAIL. jscpd
+runs only in a repo with a `.jscpd.json`, which sets its threshold and scope.
+Each check writes its full output to a `*_output.txt` file in the repo being
+checked and prints a one-line summary. Checks whose
 tool or config is absent report SKIP rather than failing; only FAIL blocks. Companion `*_fix` tasks
 (`rubocop_fix`, `typos_fix`) auto-correct what their checks flag.
 

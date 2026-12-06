@@ -383,6 +383,26 @@ class Tasks
              summary: ->(output, result) { output[/\Aexhale dry: (.+?)\s*$/, 1] || result.to_s })
   end
 
+  # Advisory: copy/paste detection with jscpd, for a repo that opts in with a
+  # .jscpd.json. That file is the whole configuration: threshold, formats,
+  # ignores. jscpd exits non-zero when duplication passes the threshold;
+  # like exhale, that is duplication to weigh, not a failure of the change
+  # under review, so findings report :warn. jscpd on PATH runs as is;
+  # otherwise npx fetches jscpd 4, so Node is the only requirement.
+  desc "Check copy/paste duplication with jscpd against .jscpd.json (advisory)"
+  def jscpd_check
+    unless File.exist?(".jscpd.json")
+      return skip_gate(:jscpd, "jscpd", "no .jscpd.json found. Add one to opt in; it sets the threshold and scope.")
+    end
+    command = jscpd_command
+    unless command
+      return skip_gate(:jscpd, "jscpd", "neither `jscpd` nor `npx` is on PATH. Install Node, or `npm install -g jscpd`.")
+    end
+
+    run_gate(:jscpd, "jscpd", "#{command} --config .jscpd.json .", on_fail: :warn,
+             summary: ->(output, result) { jscpd_summary(output) || result.to_s })
+  end
+
   # Curated display labels for the *_check tasks defined in this file. A
   # *_check task from elsewhere (e.g. rails/quality_rails.loki's brakeman_check,
   # when a Rails project imports that file) isn't listed here — it just
@@ -397,6 +417,7 @@ class Tasks
     "scrap_check"    => "SCRAP Test Structure",
     "archspec_check" => "ArchSpec",
     "exhale_check"   => "Exhale",
+    "jscpd_check"    => "jscpd Copy/Paste",
     "ard_check"      => "ActiveRecordDoctor", # rails/quality_rails.loki; the fallback would read "Ard"
   }.freeze
 
@@ -717,9 +738,12 @@ class Tasks
     end
 
     # Lockfile for the active Gemfile (BUNDLE_GEMFILE-aware, e.g. the
-    # Gemfile.local convention used across these repos).
-    def bundle_lockfile
-      "#{ENV.fetch('BUNDLE_GEMFILE', 'Gemfile')}.lock"
+    # Gemfile.local convention used across these repos), relative to +dir+
+    # when it is inside it. `bundle exec` makes BUNDLE_GEMFILE absolute, and
+    # bundle-audit looks for --gemfile-lock under the project directory, so
+    # an absolute path there is never found.
+    def bundle_lockfile(gemfile = ENV.fetch("BUNDLE_GEMFILE", "Gemfile"), dir = Dir.pwd)
+      "#{gemfile}.lock".delete_prefix("#{dir}/")
     end
 
     # true when +name+ is resolved into the current bundle's lockfile.
@@ -746,6 +770,29 @@ class Tasks
       ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? do |dir|
         File.executable?(File.join(dir, name))
       end
+    end
+
+    # The jscpd command jscpd_check runs: jscpd on PATH, else npx fetching
+    # jscpd 4, else nil when neither is available.
+    def jscpd_command
+      if command_available?("jscpd")
+        "jscpd"
+      elsif command_available?("npx")
+        "npx -y jscpd@4"
+      end
+    end
+
+    # Pure: jscpd_check's one-line summary from jscpd's console report,
+    # e.g. "15 clones, 0.36% duplicated" or "205 clones, 7.17% duplicated,
+    # over the 2% threshold"; nil when the report has no clone count.
+    def jscpd_summary(output)
+      clones = output[/Found (\d+) clones?/, 1]
+      return unless clones
+
+      percent   = output[/Total:[^\n]*?\((\d+(?:\.\d+)?%)\)/, 1]
+      threshold = output[/over threshold \((\d+(?:\.\d+)?%)\)/, 1]
+      ["#{clones} clone#{"s" unless clones == "1"}", (percent && "#{percent} duplicated"),
+       (threshold && "over the #{threshold} threshold")].compact.join(", ")
     end
 
     def quality_gate_label(check_name)
