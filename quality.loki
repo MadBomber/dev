@@ -221,55 +221,16 @@ class Tasks
                 ->(*) { "#{flay.hashes.size} duplication pattern(s) found (mass >= #{FLAY_MASS})" })
   end
 
-  # Grandfathered Reek smell counts: reek_baseline writes it, reek_check reads it.
-  REEK_BASELINE_PATH = File.join(".quality", "reek_baseline.txt").freeze
-
-  desc "Check code smells with Reek (fails only on new/worsened files vs .quality/reek_baseline.txt)"
+  desc "Check code smells with Reek (fails on any smell .reek.yml does not accept)"
   def reek_check
     return skip_gate(:reek, "Reek Smells", no_quality_dirs_hint) if quality_dirs.empty?
     return skip_gate(:reek, "Reek Smells", in_process_gem_hint("reek")) unless gem_loadable?("reek")
 
     config = reek_configuration
-    current = reek_smell_counts(reek_source_files(config), config)
-
-    baseline = File.exist?(REEK_BASELINE_PATH) ? parse_reek_baseline(File.read(REEK_BASELINE_PATH)) : {}
-
-    new_files = current.reject { |file, _| baseline.key?(file) }
-    worsened  = current.select { |file, count| baseline.key?(file) && count > baseline[file] }
-
-    result = new_files.empty? && worsened.empty? ? :pass : :fail
-
-    lines = ["Reek: #{current.values.sum} warning(s) across #{current.size} file(s) " \
-             "(#{baseline.values.sum} grandfathered across #{baseline.size} file(s))."]
-    if result == :pass
-      lines << "Reek: no new or worsened files (quality gate passed)"
-    else
-      lines << ""
-      lines << "Reek quality gate failed:"
-      new_files.each { |file, count| lines << "  NEW      #{count.to_s.rjust(3)} warning(s): #{file}" }
-      worsened.each  { |file, count| lines << "  WORSENED #{baseline[file].to_s.rjust(3)} -> #{count.to_s.rjust(3)}: #{file}" }
-      lines << ""
-      lines << "Fix smells, or run `asgard reek_baseline` if intentional."
-    end
-    summary =
-      if result == :pass
-        "#{current.values.sum} total warning(s) (#{baseline.values.sum} grandfathered across #{baseline.size} file(s))"
-      else
-        "#{new_files.size + worsened.size} file(s) regressed"
-      end
-    report_gate(:reek, "Reek Smells", "#{lines.join("\n")}\n", result, ->(*) { summary })
-  end
-
-  desc "Regenerate .quality/reek_baseline.txt (grandfathers current Reek smell counts per file)"
-  def reek_baseline
-    abort "Reek: reek can not be loaded by asgard (not installed, or outside the active bundle). Install it with `gem install reek`." unless gem_loadable?("reek")
-    require "fileutils"
-
-    config = reek_configuration
-    counts = reek_smell_counts(reek_source_files(config), config)
-    FileUtils.mkdir_p(File.dirname(REEK_BASELINE_PATH))
-    File.write(REEK_BASELINE_PATH, reek_baseline_text(counts))
-    puts "Reek: baselined #{counts.values.sum} warning(s) across #{counts.size} file(s) in #{REEK_BASELINE_PATH}"
+    smells = reek_smells(reek_source_files(config), config)
+    result = smells.empty? ? :pass : :fail
+    report_gate(:reek, "Reek Smells", reek_report(smells), result,
+                ->(*) { result == :pass ? "no smells" : "#{smells.size} smell(s) found" })
   end
 
   desc "Check spelling with typos"
@@ -711,30 +672,25 @@ class Tasks
       Reek::Source::SourceLocator.new(dirs.select { File.exist?(it) }, configuration: config).sources
     end
 
-    # { file => smell count } for each of +files+ with at least one smell.
-    # Each file goes to Reek as a Pathname, not its contents, so Reek knows
-    # its path and applies .reek.yml's per-directory (directories:) settings.
-    def reek_smell_counts(files, config = reek_configuration)
+    # Every smell Reek finds in +files+, in file order. Each file goes to
+    # Reek as a Pathname, not its contents, so Reek knows its path and
+    # applies .reek.yml's per-directory (directories:) settings.
+    def reek_smells(files, config = reek_configuration)
       require "pathname"
       require "reek"
 
-      files.each_with_object({}) do |file, acc|
-        count = Reek::Examiner.new(Pathname(file), configuration: config).smells.size
-        acc[file.to_s] = count if count.positive?
-      end
+      files.flat_map { |file| Reek::Examiner.new(Pathname(file), configuration: config).smells }
     end
 
-    # REEK_BASELINE_PATH body: one "count\tfile" line per file, sorted by file.
-    def reek_baseline_text(counts)
-      counts.sort.map { |file, count| "#{count}\t#{file}\n" }.join
-    end
+    # Gate output: one "file:line: Detector: context message" line per smell
+    # (smells come from reek_smells), then a total.
+    def reek_report(smells)
+      return "Reek: no smells detected\n" if smells.empty?
 
-    # { file => count } from a REEK_BASELINE_PATH body; inverse of reek_baseline_text.
-    def parse_reek_baseline(text)
-      text.each_line.each_with_object({}) do |line, acc|
-        count, file = line.strip.split("\t", 2)
-        acc[file] = count.to_i if file && !file.empty?
+      lines = smells.map do |smell|
+        "#{smell.source}:#{smell.lines.first}: #{smell.smell_type}: #{smell.context} #{smell.message}"
       end
+      "#{lines.join("\n")}\n\nReek: #{smells.size} smell(s). Fix them, or accept one in .reek.yml with a reason.\n"
     end
 
     # Lockfile for the active Gemfile (BUNDLE_GEMFILE-aware, e.g. the

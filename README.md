@@ -67,8 +67,8 @@ whose `push` also pushes tags).
 - **asgard 0.6.0 or later**, which needs **Ruby 4.0 or later**. 0.6.0 adds
   the background jobs `doc serve` uses and the built-in scheduler these
   files assume (see Scheduled tasks below).
-- **flay and reek go in asgard's own Ruby.** `flay_check`, `reek_check` and
-  `reek_baseline` load them in-process, so run `gem install flay reek` with
+- **flay and reek go in asgard's own Ruby.** `flay_check` and `reek_check` load
+  them in-process, so run `gem install flay reek` with
   the Ruby that runs asgard. Adding them to the project's Gemfile isn't
   enough unless asgard itself runs under that bundle. The other gates run
   their tool through the project's bundle or from `PATH`; when one is
@@ -169,11 +169,9 @@ end
 Directories that don't exist are left out; when none of them exists, those
 four gates report SKIP with a hint to set `@@quality_dirs`.
 
-Reek fails only on files that are new to, or worse than, the per-file smell
-counts grandfathered in `.quality/reek_baseline.txt`. Its companion task,
-`reek_baseline`, regenerates that file from the current smells: run
-`asgard reek_baseline` when a regression is intentional (or to ratchet the
-counts down after a cleanup).
+Reek fails on any smell it finds. The nearest `.reek.yml` at or above the
+repo decides what counts: tune a detector there, or exclude one method with
+a comment saying why. There is no baseline file.
 
 **Live board.** On a terminal, with the `tty-spinner` gem installed for
 asgard's Ruby (`gem install tty-spinner`), `quality` draws one spinner row
